@@ -1,0 +1,15 @@
+<!-- Таблица решений: расчёт скидки по сумме заказа, Hit Policy UNIQUE (раздел 12.4) -->
+<decision id="discount-decision" name="Расчёт скидки">
+  <decisionTable id="DecisionTable_Discount" hitPolicy="UNIQUE">
+    <input id="Input_OrderTotal" label="Сумма заказа">
+      <inputExpression id="InputExpression_OrderTotal" typeRef="integer">
+        <text>orderTotal</text>
+      </inputExpression>
+    </input>
+    <output id="Output_Discount" label="Скидка, %" name="discount" typeRef="integer" />
+    <!-- Глава 12.4: правила таблицы -->
+    <!-- 1. orderTotal >= 100000 возвращает 15 -->
+    <!-- 2. диапазоны [50000..100000) и [10000..50000) возвращают 10 и 5 -->
+    <!-- 3. orderTotal < 10000 возвращает 0 -->
+  </decisionTable>
+</decision>
