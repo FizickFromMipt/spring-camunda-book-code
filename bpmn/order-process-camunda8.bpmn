@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:zeebe="http://camunda.org/schema/zeebe/1.0"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_1"
+                  targetNamespace="http://bpmn.io/schema/bpmn"
+                  exporter="Camunda Modeler"
+                  exporterVersion="5.25.0">
+
+  <bpmn:process id="order-process" name="Оформление заказа (Camunda 8)" isExecutable="true">
+
+    <!-- Start Event -->
+    <bpmn:startEvent id="StartEvent_1" name="Заказ создан">
+      <bpmn:outgoing>Flow_ToValidate</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <!-- Валидация заказа -->
+    <bpmn:serviceTask id="Activity_Validate" name="Валидация заказа">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="validate-order" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToValidate</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToCalculate</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <!-- Расчёт стоимости -->
+    <bpmn:serviceTask id="Activity_Calculate" name="Расчёт стоимости">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="calculate-cost" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToCalculate</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToApprovalGateway</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <!-- Шлюз: проверка суммы -->
+    <bpmn:exclusiveGateway id="Gateway_ApprovalType" name="Проверка суммы">
+      <bpmn:incoming>Flow_ToApprovalGateway</bpmn:incoming>
+      <bpmn:outgoing>Flow_BigOrder</bpmn:outgoing>
+      <bpmn:outgoing>Flow_SmallOrder</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <!-- User Task: подтверждение оператором (крупный заказ) -->
+    <bpmn:userTask id="Activity_ApproveOrder" name="Подтверждение оператором">
+      <bpmn:extensionElements>
+        <zeebe:assignmentDefinition candidateGroups="operators" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_BigOrder</bpmn:incoming>
+      <bpmn:outgoing>Flow_AfterApprove</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <!-- Автоматическое одобрение (мелкий заказ) -->
+    <bpmn:serviceTask id="Activity_AutoApprove" name="Автоматическое одобрение">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="auto-approve" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_SmallOrder</bpmn:incoming>
+      <bpmn:outgoing>Flow_AfterAutoApprove</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <!-- Шлюз: слияние после одобрения -->
+    <bpmn:exclusiveGateway id="Gateway_Merge" name="Слияние">
+      <bpmn:incoming>Flow_AfterApprove</bpmn:incoming>
+      <bpmn:incoming>Flow_AfterAutoApprove</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToPayment</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <!-- Ожидание оплаты -->
+    <bpmn:intermediateCatchEvent id="Event_PaymentReceived" name="Ожидание оплаты">
+      <bpmn:incoming>Flow_ToPayment</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToProcessPayment</bpmn:outgoing>
+      <bpmn:messageEventDefinition messageRef="Message_PaymentReceived" />
+    </bpmn:intermediateCatchEvent>
+
+    <!-- Boundary Timer: таймаут оплаты -->
+    <bpmn:boundaryEvent id="Event_PaymentTimeout" name="Таймаут оплаты" attachedToRef="Event_PaymentReceived" cancelActivity="true">
+      <bpmn:outgoing>Flow_ToCancel</bpmn:outgoing>
+      <bpmn:timerEventDefinition>
+        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">PT24H</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+
+    <!-- Обработка оплаты -->
+    <bpmn:serviceTask id="Activity_ProcessPayment" name="Обработка оплаты">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="process-payment" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToProcessPayment</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToItems</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <!-- Подпроцесс: обработка позиций (Multi-Instance) -->
+    <bpmn:subProcess id="SubProcess_Items" name="Обработка позиций">
+      <bpmn:extensionElements>
+        <zeebe:loopCharacteristics inputCollection="= items" inputElement="item" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToItems</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToNotification</bpmn:outgoing>
+      <bpmn:multiInstanceLoopCharacteristics isSequential="false" />
+
+      <bpmn:startEvent id="SubStart">
+        <bpmn:outgoing>Flow_SubToProcess</bpmn:outgoing>
+      </bpmn:startEvent>
+
+      <bpmn:serviceTask id="Activity_ProcessItem" name="Обработать позицию">
+        <bpmn:extensionElements>
+          <zeebe:taskDefinition type="process-item" />
+        </bpmn:extensionElements>
+        <bpmn:incoming>Flow_SubToProcess</bpmn:incoming>
+        <bpmn:outgoing>Flow_SubToEnd</bpmn:outgoing>
+      </bpmn:serviceTask>
+
+      <bpmn:endEvent id="SubEnd">
+        <bpmn:incoming>Flow_SubToEnd</bpmn:incoming>
+      </bpmn:endEvent>
+
+      <bpmn:sequenceFlow id="Flow_SubToProcess" sourceRef="SubStart" targetRef="Activity_ProcessItem" />
+      <bpmn:sequenceFlow id="Flow_SubToEnd" sourceRef="Activity_ProcessItem" targetRef="SubEnd" />
+    </bpmn:subProcess>
+
+    <!-- Отправка уведомления -->
+    <bpmn:serviceTask id="Activity_SendNotification" name="Отправка уведомления">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="send-notification" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToNotification</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToEndSuccess</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <!-- Отмена заказа (таймаут) -->
+    <bpmn:serviceTask id="Activity_CancelOrder" name="Отмена заказа">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="cancel-order" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToCancel</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToEndCancelled</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <!-- End Events -->
+    <bpmn:endEvent id="EndEvent_Success" name="Заказ обработан">
+      <bpmn:incoming>Flow_ToEndSuccess</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:endEvent id="EndEvent_Cancelled" name="Заказ отменён">
+      <bpmn:incoming>Flow_ToEndCancelled</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <!-- Sequence Flows -->
+    <bpmn:sequenceFlow id="Flow_ToValidate" sourceRef="StartEvent_1" targetRef="Activity_Validate" />
+    <bpmn:sequenceFlow id="Flow_ToCalculate" sourceRef="Activity_Validate" targetRef="Activity_Calculate" />
+    <bpmn:sequenceFlow id="Flow_ToApprovalGateway" sourceRef="Activity_Calculate" targetRef="Gateway_ApprovalType" />
+
+    <bpmn:sequenceFlow id="Flow_BigOrder" name="Крупный заказ" sourceRef="Gateway_ApprovalType" targetRef="Activity_ApproveOrder">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= orderTotal &gt;= 50000</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <bpmn:sequenceFlow id="Flow_SmallOrder" name="Мелкий заказ" sourceRef="Gateway_ApprovalType" targetRef="Activity_AutoApprove">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= orderTotal &lt; 50000</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <bpmn:sequenceFlow id="Flow_AfterApprove" sourceRef="Activity_ApproveOrder" targetRef="Gateway_Merge" />
+    <bpmn:sequenceFlow id="Flow_AfterAutoApprove" sourceRef="Activity_AutoApprove" targetRef="Gateway_Merge" />
+    <bpmn:sequenceFlow id="Flow_ToPayment" sourceRef="Gateway_Merge" targetRef="Event_PaymentReceived" />
+    <bpmn:sequenceFlow id="Flow_ToProcessPayment" sourceRef="Event_PaymentReceived" targetRef="Activity_ProcessPayment" />
+    <bpmn:sequenceFlow id="Flow_ToItems" sourceRef="Activity_ProcessPayment" targetRef="SubProcess_Items" />
+    <bpmn:sequenceFlow id="Flow_ToNotification" sourceRef="SubProcess_Items" targetRef="Activity_SendNotification" />
+    <bpmn:sequenceFlow id="Flow_ToEndSuccess" sourceRef="Activity_SendNotification" targetRef="EndEvent_Success" />
+    <bpmn:sequenceFlow id="Flow_ToCancel" sourceRef="Event_PaymentTimeout" targetRef="Activity_CancelOrder" />
+    <bpmn:sequenceFlow id="Flow_ToEndCancelled" sourceRef="Activity_CancelOrder" targetRef="EndEvent_Cancelled" />
+
+  </bpmn:process>
+
+  <!-- Message Definition -->
+  <bpmn:message id="Message_PaymentReceived" name="payment-received">
+    <bpmn:extensionElements>
+      <zeebe:subscription correlationKey="= orderId" />
+    </bpmn:extensionElements>
+  </bpmn:message>
+
+</bpmn:definitions>

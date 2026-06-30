@@ -1,0 +1,349 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_1"
+                  targetNamespace="http://bpmn.io/schema/bpmn"
+                  exporter="Camunda Modeler"
+                  exporterVersion="5.34.0">
+  <bpmn:message id="Message_PaymentReceived" name="payment-received" />
+  <bpmn:error id="Error_PaymentFailed" name="Ошибка оплаты" />
+  <bpmn:process id="order-process" name="Оформление заказа" isExecutable="true" camunda:historyTimeToLive="90">
+    <bpmn:extensionElements>
+      <camunda:executionListener delegateExpression="${orderProcessListener}" event="start" />
+      <camunda:executionListener delegateExpression="${orderProcessListener}" event="end" />
+    </bpmn:extensionElements>
+    <bpmn:startEvent id="StartEvent_1" name="Заказ создан" camunda:asyncBefore="true">
+      <bpmn:outgoing>Flow_1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:serviceTask id="Activity_ValidateOrder" name="Валидация заказа"
+                      camunda:delegateExpression="${validateOrderDelegate}">
+      <bpmn:incoming>Flow_1</bpmn:incoming>
+      <bpmn:outgoing>Flow_2</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:businessRuleTask id="Activity_CalculateDiscount" name="Расчёт скидки"
+                           camunda:decisionRef="discount-decision"
+                           camunda:mapDecisionResult="singleEntry"
+                           camunda:resultVariable="discount">
+      <bpmn:incoming>Flow_2</bpmn:incoming>
+      <bpmn:outgoing>Flow_2b</bpmn:outgoing>
+    </bpmn:businessRuleTask>
+    <bpmn:serviceTask id="Activity_CalculateCost" name="Расчёт стоимости"
+                      camunda:delegateExpression="${calculateCostDelegate}">
+      <bpmn:incoming>Flow_2b</bpmn:incoming>
+      <bpmn:outgoing>Flow_3</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="Gateway_CheckAmount" name="Проверка суммы"
+                           default="Flow_SmallOrder">
+      <bpmn:incoming>Flow_3</bpmn:incoming>
+      <bpmn:outgoing>Flow_LargeOrder</bpmn:outgoing>
+      <bpmn:outgoing>Flow_SmallOrder</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="Activity_ApproveOrder" name="Подтверждение оператором"
+                   camunda:candidateGroups="operators">
+      <bpmn:extensionElements>
+        <camunda:taskListener delegateExpression="${taskNotificationListener}" event="create" />
+        <camunda:taskListener delegateExpression="${taskNotificationListener}" event="assignment" />
+        <camunda:taskListener delegateExpression="${taskNotificationListener}" event="complete" />
+        <camunda:formData>
+          <camunda:formField id="orderId" label="ID заказа" type="string" />
+          <camunda:formField id="customerName" label="Клиент" type="string" />
+          <camunda:formField id="finalPrice" label="Итого, руб." type="long" />
+          <camunda:formField id="approved" label="Одобрить заказ" type="boolean"
+                             defaultValue="false" />
+        </camunda:formData>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_LargeOrder</bpmn:incoming>
+      <bpmn:outgoing>Flow_AfterApproval</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:serviceTask id="Activity_AutoApprove" name="Автоматическое одобрение"
+                      camunda:delegateExpression="${autoApproveDelegate}">
+      <bpmn:incoming>Flow_SmallOrder</bpmn:incoming>
+      <bpmn:outgoing>Flow_AfterAutoApprove</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="Gateway_Merge" name="Слияние">
+      <bpmn:incoming>Flow_AfterApproval</bpmn:incoming>
+      <bpmn:incoming>Flow_AfterAutoApprove</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToPayment</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:intermediateCatchEvent id="Event_WaitPayment" name="Ожидание оплаты">
+      <bpmn:incoming>Flow_ToPayment</bpmn:incoming>
+      <bpmn:outgoing>Flow_PaymentReceived</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="MessageEventDefinition_1" messageRef="Message_PaymentReceived" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:serviceTask id="Activity_ProcessPayment" name="Обработка оплаты"
+                      camunda:delegateExpression="${processPaymentDelegate}"
+                      camunda:asyncBefore="true">
+      <bpmn:extensionElements>
+        <camunda:failedJobRetryTimeCycle>R3/PT30S</camunda:failedJobRetryTimeCycle>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_PaymentReceived</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToItemProcessing</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:boundaryEvent id="Event_PaymentError" name="Ошибка оплаты"
+                         attachedToRef="Activity_ProcessPayment">
+      <bpmn:outgoing>Flow_PaymentError</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="ErrorDef_Payment"
+                                  camunda:errorCodeVariable="paymentErrorCode"
+                                  camunda:errorMessageVariable="paymentErrorMessage" />
+    </bpmn:boundaryEvent>
+    <bpmn:serviceTask id="Activity_HandlePaymentError" name="Обработка ошибки оплаты"
+                      camunda:delegateExpression="${handlePaymentErrorDelegate}">
+      <bpmn:incoming>Flow_PaymentError</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToEndPaymentError</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="EndEvent_PaymentError" name="Ошибка оплаты">
+      <bpmn:incoming>Flow_ToEndPaymentError</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:subProcess id="Sub_ProcessItems" name="Обработка позиций">
+      <bpmn:incoming>Flow_ToItemProcessing</bpmn:incoming>
+      <bpmn:outgoing>Flow_AfterItems</bpmn:outgoing>
+      <bpmn:multiInstanceLoopCharacteristics
+              camunda:collection="${items}"
+              camunda:elementVariable="item" />
+      <bpmn:startEvent id="SubStart_1">
+        <bpmn:outgoing>Flow_Sub1</bpmn:outgoing>
+      </bpmn:startEvent>
+      <bpmn:serviceTask id="Activity_ProcessItem" name="Обработать позицию"
+                        camunda:delegateExpression="${processItemDelegate}">
+        <bpmn:incoming>Flow_Sub1</bpmn:incoming>
+        <bpmn:outgoing>Flow_Sub2</bpmn:outgoing>
+      </bpmn:serviceTask>
+      <bpmn:endEvent id="SubEnd_1">
+        <bpmn:incoming>Flow_Sub2</bpmn:incoming>
+      </bpmn:endEvent>
+      <bpmn:sequenceFlow id="Flow_Sub1" sourceRef="SubStart_1" targetRef="Activity_ProcessItem" />
+      <bpmn:sequenceFlow id="Flow_Sub2" sourceRef="Activity_ProcessItem" targetRef="SubEnd_1" />
+    </bpmn:subProcess>
+    <bpmn:serviceTask id="Activity_SendNotification" name="Отправка уведомления"
+                      camunda:type="external" camunda:topic="send-notification"
+                      camunda:taskPriority="5">
+      <bpmn:incoming>Flow_AfterItems</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToEndSuccess</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="EndEvent_Success" name="Заказ обработан">
+      <bpmn:incoming>Flow_ToEndSuccess</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:boundaryEvent id="Event_PaymentTimeout" name="Таймаут оплаты"
+                        attachedToRef="Event_WaitPayment" cancelActivity="true">
+      <bpmn:outgoing>Flow_Timeout</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="TimerEventDefinition_1">
+        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">PT24H</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:serviceTask id="Activity_CancelOrder" name="Отмена заказа"
+                      camunda:delegateExpression="${cancelOrderDelegate}">
+      <bpmn:incoming>Flow_Timeout</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToEndCancel</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="EndEvent_Cancelled" name="Заказ отменён">
+      <bpmn:incoming>Flow_ToEndCancel</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_1" sourceRef="StartEvent_1" targetRef="Activity_ValidateOrder" />
+    <bpmn:sequenceFlow id="Flow_2" sourceRef="Activity_ValidateOrder" targetRef="Activity_CalculateDiscount" />
+    <bpmn:sequenceFlow id="Flow_2b" sourceRef="Activity_CalculateDiscount" targetRef="Activity_CalculateCost" />
+    <bpmn:sequenceFlow id="Flow_3" sourceRef="Activity_CalculateCost" targetRef="Gateway_CheckAmount" />
+    <bpmn:sequenceFlow id="Flow_LargeOrder" name="Крупный заказ" sourceRef="Gateway_CheckAmount"
+                       targetRef="Activity_ApproveOrder">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${finalPrice &gt;= 50000}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_SmallOrder" name="Мелкий заказ" sourceRef="Gateway_CheckAmount"
+                       targetRef="Activity_AutoApprove" />
+    <bpmn:sequenceFlow id="Flow_AfterApproval" sourceRef="Activity_ApproveOrder" targetRef="Gateway_Merge" />
+    <bpmn:sequenceFlow id="Flow_AfterAutoApprove" sourceRef="Activity_AutoApprove" targetRef="Gateway_Merge" />
+    <bpmn:sequenceFlow id="Flow_ToPayment" sourceRef="Gateway_Merge" targetRef="Event_WaitPayment" />
+    <bpmn:sequenceFlow id="Flow_PaymentReceived" sourceRef="Event_WaitPayment" targetRef="Activity_ProcessPayment" />
+    <bpmn:sequenceFlow id="Flow_ToItemProcessing" sourceRef="Activity_ProcessPayment" targetRef="Sub_ProcessItems" />
+    <bpmn:sequenceFlow id="Flow_AfterItems" sourceRef="Sub_ProcessItems" targetRef="Activity_SendNotification" />
+    <bpmn:sequenceFlow id="Flow_ToEndSuccess" sourceRef="Activity_SendNotification" targetRef="EndEvent_Success" />
+    <bpmn:sequenceFlow id="Flow_Timeout" sourceRef="Event_PaymentTimeout" targetRef="Activity_CancelOrder" />
+    <bpmn:sequenceFlow id="Flow_ToEndCancel" sourceRef="Activity_CancelOrder" targetRef="EndEvent_Cancelled" />
+    <bpmn:sequenceFlow id="Flow_PaymentError" sourceRef="Event_PaymentError" targetRef="Activity_HandlePaymentError" />
+    <bpmn:sequenceFlow id="Flow_ToEndPaymentError" sourceRef="Activity_HandlePaymentError" targetRef="EndEvent_PaymentError" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="order-process">
+      <bpmndi:BPMNShape id="_BPMNShape_StartEvent_1" bpmnElement="StartEvent_1">
+        <dc:Bounds x="179" y="99" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="164" y="142" width="67" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_ValidateOrder_di" bpmnElement="Activity_ValidateOrder">
+        <dc:Bounds x="270" y="77" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_CalculateDiscount_di" bpmnElement="Activity_CalculateDiscount">
+        <dc:Bounds x="430" y="77" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_CalculateCost_di" bpmnElement="Activity_CalculateCost">
+        <dc:Bounds x="580" y="77" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_CheckAmount_di" bpmnElement="Gateway_CheckAmount" isMarkerVisible="true">
+        <dc:Bounds x="735" y="92" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="721" y="68" width="78" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_ApproveOrder_di" bpmnElement="Activity_ApproveOrder">
+        <dc:Bounds x="850" y="77" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_AutoApprove_di" bpmnElement="Activity_AutoApprove">
+        <dc:Bounds x="850" y="200" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_Merge_di" bpmnElement="Gateway_Merge" isMarkerVisible="true">
+        <dc:Bounds x="1015" y="92" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1018" y="68" width="44" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Event_WaitPayment_di" bpmnElement="Event_WaitPayment">
+        <dc:Bounds x="1122" y="99" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1097" y="142" width="87" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_ProcessPayment_di" bpmnElement="Activity_ProcessPayment">
+        <dc:Bounds x="1220" y="77" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sub_ProcessItems_di" bpmnElement="Sub_ProcessItems" isExpanded="true">
+        <dc:Bounds x="1380" y="57" width="310" height="120" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="SubStart_1_di" bpmnElement="SubStart_1">
+        <dc:Bounds x="1400" y="99" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_ProcessItem_di" bpmnElement="Activity_ProcessItem">
+        <dc:Bounds x="1470" y="77" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="SubEnd_1_di" bpmnElement="SubEnd_1">
+        <dc:Bounds x="1612" y="99" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_SendNotification_di" bpmnElement="Activity_SendNotification">
+        <dc:Bounds x="1750" y="77" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_Success_di" bpmnElement="EndEvent_Success">
+        <dc:Bounds x="1912" y="99" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1890" y="142" width="81" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Event_PaymentTimeout_di" bpmnElement="Event_PaymentTimeout">
+        <dc:Bounds x="1132" y="119" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1168" y="146" width="84" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_CancelOrder_di" bpmnElement="Activity_CancelOrder">
+        <dc:Bounds x="1220" y="250" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_Cancelled_di" bpmnElement="EndEvent_Cancelled">
+        <dc:Bounds x="1382" y="272" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1363" y="315" width="75" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1">
+        <di:waypoint x="215" y="117" />
+        <di:waypoint x="270" y="117" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_2_di" bpmnElement="Flow_2">
+        <di:waypoint x="370" y="117" />
+        <di:waypoint x="430" y="117" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_2b_di" bpmnElement="Flow_2b">
+        <di:waypoint x="530" y="117" />
+        <di:waypoint x="580" y="117" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_3_di" bpmnElement="Flow_3">
+        <di:waypoint x="680" y="117" />
+        <di:waypoint x="735" y="117" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_LargeOrder_di" bpmnElement="Flow_LargeOrder">
+        <di:waypoint x="785" y="117" />
+        <di:waypoint x="850" y="117" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="786" y="99" width="74" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_SmallOrder_di" bpmnElement="Flow_SmallOrder">
+        <di:waypoint x="760" y="142" />
+        <di:waypoint x="760" y="240" />
+        <di:waypoint x="850" y="240" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="771" y="223" width="69" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AfterApproval_di" bpmnElement="Flow_AfterApproval">
+        <di:waypoint x="950" y="117" />
+        <di:waypoint x="1015" y="117" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AfterAutoApprove_di" bpmnElement="Flow_AfterAutoApprove">
+        <di:waypoint x="950" y="240" />
+        <di:waypoint x="1040" y="240" />
+        <di:waypoint x="1040" y="142" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToPayment_di" bpmnElement="Flow_ToPayment">
+        <di:waypoint x="1065" y="117" />
+        <di:waypoint x="1122" y="117" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_PaymentReceived_di" bpmnElement="Flow_PaymentReceived">
+        <di:waypoint x="1158" y="117" />
+        <di:waypoint x="1220" y="117" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToItemProcessing_di" bpmnElement="Flow_ToItemProcessing">
+        <di:waypoint x="1320" y="117" />
+        <di:waypoint x="1380" y="117" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AfterItems_di" bpmnElement="Flow_AfterItems">
+        <di:waypoint x="1690" y="117" />
+        <di:waypoint x="1750" y="117" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToEndSuccess_di" bpmnElement="Flow_ToEndSuccess">
+        <di:waypoint x="1850" y="117" />
+        <di:waypoint x="1912" y="117" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Sub1_di" bpmnElement="Flow_Sub1">
+        <di:waypoint x="1436" y="117" />
+        <di:waypoint x="1470" y="117" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Sub2_di" bpmnElement="Flow_Sub2">
+        <di:waypoint x="1570" y="117" />
+        <di:waypoint x="1612" y="117" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Timeout_di" bpmnElement="Flow_Timeout">
+        <di:waypoint x="1150" y="155" />
+        <di:waypoint x="1150" y="290" />
+        <di:waypoint x="1220" y="290" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToEndCancel_di" bpmnElement="Flow_ToEndCancel">
+        <di:waypoint x="1320" y="290" />
+        <di:waypoint x="1382" y="290" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="Event_PaymentError_di" bpmnElement="Event_PaymentError">
+        <dc:Bounds x="1252" y="139" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1288" y="166" width="76" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_HandlePaymentError_di" bpmnElement="Activity_HandlePaymentError">
+        <dc:Bounds x="1220" y="370" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_PaymentError_di" bpmnElement="EndEvent_PaymentError">
+        <dc:Bounds x="1382" y="392" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1363" y="435" width="75" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_PaymentError_di" bpmnElement="Flow_PaymentError">
+        <di:waypoint x="1270" y="175" />
+        <di:waypoint x="1270" y="370" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToEndPaymentError_di" bpmnElement="Flow_ToEndPaymentError">
+        <di:waypoint x="1320" y="410" />
+        <di:waypoint x="1382" y="410" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

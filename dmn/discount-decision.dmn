@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"
+             xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/"
+             xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/"
+             id="Definitions_Discount"
+             name="Расчёт скидки"
+             namespace="http://camunda.org/schema/1.0/dmn"
+             exporter="Camunda Modeler"
+             exporterVersion="5.34.0">
+  <decision id="discount-decision" name="Расчёт скидки">
+    <decisionTable id="DecisionTable_Discount" hitPolicy="UNIQUE">
+      <input id="Input_OrderTotal" label="Сумма заказа">
+        <inputExpression id="InputExpression_OrderTotal" typeRef="integer">
+          <text>orderTotal</text>
+        </inputExpression>
+      </input>
+      <output id="Output_Discount" label="Скидка, %" name="discount" typeRef="integer" />
+      <rule id="Rule_Premium">
+        <description>Премиальная скидка для VIP-заказов</description>
+        <inputEntry id="IE_Premium">
+          <text>&gt;= 100000</text>
+        </inputEntry>
+        <outputEntry id="OE_Premium">
+          <text>15</text>
+        </outputEntry>
+      </rule>
+      <rule id="Rule_Standard">
+        <description>Стандартная скидка</description>
+        <inputEntry id="IE_Standard">
+          <text>[50000..100000)</text>
+        </inputEntry>
+        <outputEntry id="OE_Standard">
+          <text>10</text>
+        </outputEntry>
+      </rule>
+      <rule id="Rule_Minimal">
+        <description>Минимальная скидка</description>
+        <inputEntry id="IE_Minimal">
+          <text>[10000..50000)</text>
+        </inputEntry>
+        <outputEntry id="OE_Minimal">
+          <text>5</text>
+        </outputEntry>
+      </rule>
+      <rule id="Rule_None">
+        <description>Без скидки</description>
+        <inputEntry id="IE_None">
+          <text>&lt; 10000</text>
+        </inputEntry>
+        <outputEntry id="OE_None">
+          <text>0</text>
+        </outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram>
+      <dmndi:DMNShape dmnElementRef="discount-decision">
+        <dc:Bounds height="80" width="180" x="160" y="100" />
+      </dmndi:DMNShape>
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+</definitions>
