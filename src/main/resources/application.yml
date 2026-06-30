@@ -1,0 +1,13 @@
+# Глава 18.3. Настройка пула потоков Job Executor под нагрузку
+camunda:
+  bpm:
+    job-execution:
+      enabled: true
+      core-pool-size: 5
+      max-pool-size: 20
+      queue-capacity: 10
+      max-jobs-per-acquisition: 5
+      wait-time-in-millis: 3000
+      lock-time-in-millis: 600000
+# Подбор значений описан в разделе 18.3. max-pool-size не должен превышать
+# размер пула соединений HikariCP. Остальная конфигурация опущена.
