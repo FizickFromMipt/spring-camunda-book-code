@@ -1,0 +1,19 @@
+# Глава 2.4. Camunda
+camunda:
+  bpm:
+    admin-user:
+      id: admin
+      password: admin
+    filter:
+      create: All tasks
+    database:
+      schema-update: true
+
+# Глава 2.5. Spring (H2 in-memory)
+spring:
+  datasource:
+    url: jdbc:h2:mem:camunda;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    # driver-class-name, username, password опущены
+
+server:
+  port: 8080

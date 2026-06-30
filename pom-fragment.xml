@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Глава 2.2. Фрагмент pom.xml. Parent, build и метаданные опущены -->
+<project>
+    <properties>
+        <java.version>21</java.version>
+        <camunda.version>7.21.0</camunda.version>
+    </properties>
+
+    <dependencies>
+        <!-- Camunda Spring Boot Starter (движок, Cockpit, Tasklist, Admin) -->
+        <dependency>
+            <groupId>org.camunda.bpm.springboot</groupId>
+            <artifactId>camunda-bpm-spring-boot-starter-webapp</artifactId>
+            <version>${camunda.version}</version>
+        </dependency>
+
+        <!-- Camunda REST API -->
+        <dependency>
+            <groupId>org.camunda.bpm.springboot</groupId>
+            <artifactId>camunda-bpm-spring-boot-starter-rest</artifactId>
+            <version>${camunda.version}</version>
+        </dependency>
+
+        <!-- Spring Web, Spring Data JPA, H2, test опущены -->
+    </dependencies>
+</project>
