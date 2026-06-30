@@ -1,0 +1,15 @@
+<!-- Глава 6.3. Условия на исходящих потоках расходящегося Exclusive Gateway -->
+<!-- Условия взаимоисключающие, поток "Мелкий заказ" назначен Default Flow -->
+
+<exclusiveGateway id="Gateway_CheckAmount" name="Проверка суммы" default="Flow_SmallOrder" />
+
+<sequenceFlow id="Flow_BigOrder" name="Крупный заказ"
+              sourceRef="Gateway_CheckAmount" targetRef="Activity_ApproveOrder">
+    <!-- Шаг 1. Задать conditionExpression типа tFormalExpression -->
+    <!-- Шаг 2. Внутри указать UEL для крупного заказа -->
+</sequenceFlow>
+
+<sequenceFlow id="Flow_SmallOrder" name="Мелкий заказ"
+              sourceRef="Gateway_CheckAmount" targetRef="Activity_AutoApprove">
+    <!-- Default Flow: условие не задаётся, срабатывает когда остальные ложны -->
+</sequenceFlow>
